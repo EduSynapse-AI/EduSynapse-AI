@@ -6,10 +6,12 @@ import OptionSelect from '../components/OptionSelect.jsx';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, Modal, PageHeader } from '../components/ui.jsx';
 import { fmtDateTime } from '../utils/format.js';
 
-const AGENT_NAMES = { STUDENT_SUCCESS_GUARDIAN: 'Student Success Guardian', BRANCH_COORDINATOR: 'Branch Coordinator', ORCHESTRATOR: 'Orchestrator', AI_SERVICE: 'AI Service' };
+const AGENT_NAMES = { STUDENT_SUCCESS_GUARDIAN: 'Student Success Guardian', BRANCH_COORDINATOR: 'Branch Coordinator', FORECAST_AGENT: 'Forecast Agent', BRANCH_INTELLIGENCE: 'Branch Intelligence',
+  INSTITUTION_GUARDIAN: 'Institution Guardian', SIMULATION_AGENT: 'Simulation Agent', ORCHESTRATOR: 'Orchestrator', AI_SERVICE: 'AI Service' };
 const agentName = (a) => AGENT_NAMES[a] || a;
-const TYPE_NAMES = { STUDENT_SUPPORT: 'Student support', RESOURCE_TRANSFER: 'Resource transfer', RESOURCE_PRESSURE: 'Capacity pressure', FACULTY_REALLOCATION: 'Faculty sharing' };
-const AGENTS = [{ value: 'STUDENT_SUCCESS_GUARDIAN', label: 'Student Success Guardian' }, { value: 'BRANCH_COORDINATOR', label: 'Branch Coordinator' }];
+const TYPE_NAMES = { STUDENT_SUPPORT: 'Student support', RESOURCE_TRANSFER: 'Resource transfer', RESOURCE_PRESSURE: 'Capacity pressure', FACULTY_REALLOCATION: 'Faculty sharing',
+  DEMAND_FORECAST: 'Demand forecast', INSTITUTIONAL_RISK: 'Institutional risk', BRANCH_PRACTICE: 'Branch practice' };
+const AGENTS = ['FORECAST_AGENT', 'STUDENT_SUCCESS_GUARDIAN', 'BRANCH_COORDINATOR', 'BRANCH_INTELLIGENCE', 'INSTITUTION_GUARDIAN'].map((value) => ({ value, label: AGENT_NAMES[value] }));
 const STATUSES = [['PENDING', 'Pending'], ['APPROVED', 'Approved (advisory)'], ['EXECUTED', 'Executed'], ['REJECTED', 'Rejected']].map(([value, label]) => ({ value, label }));
 
 const LABELS = {
@@ -18,6 +20,12 @@ const LABELS = {
   needyBranch: 'Branch in need', donorBranch: 'Can help', needyStudents: 'Students', needyFaculty: 'Faculty', donorStudents: 'Donor students', donorFaculty: 'Donor faculty',
   needyRatioAfter: 'Ratio after (needy)', donorRatioAfter: 'Ratio after (donor)', resource: 'Resource', receiverAvailable: 'Available (receiver)', receiverQuantity: 'Total (receiver)',
   donorAvailable: 'Available (source)', donorQuantity: 'Total (source)', quantityToMove: 'Units to move', available: 'Available', quantity: 'Total',
+  recentMonthlyApplications: 'Recent applications / month', forecastMonthlyApplications: 'Forecast applications / month', changePct: 'Change %',
+  priorMonthlyApplications: 'Earlier applications / month', dropPct: 'Drop %', monthlyTrendSlope: 'Trend per month', activeStudents: 'Active students',
+  forecastAdmissions: 'Forecast admissions', projectedUtilizationPct: 'Projected capacity used %', studentsNeedingSupport: 'Students needing support',
+  studentsTwoWeeksAgo: 'Two weeks ago', sharePct: 'Share %', studentsPerFacultyNow: 'Students per faculty now', studentsPerFacultyProjected: 'Projected',
+  forecastEnrolments: 'Forecast enrolments', additionalFacultySuggested: 'Faculty to add', category: 'Category', amount: 'Amount', normalMonthlyAmount: 'Normal monthly',
+  increasePct: 'Increase %', kpi: 'Measure', benchmarkBranch: 'Benchmark branch', benchmarkValue: 'Benchmark value', thisBranchValue: 'This branch', gapPoints: 'Gap (points)',
 };
 
 function Evidence({ evidence }) {
@@ -85,6 +93,9 @@ function RecommendationCard({ rec, onDecide }) {
           {rec.status === 'REJECTED' ? 'Rejected' : rec.status === 'EXECUTED' ? 'Approved and executed' : 'Approved'} by {rec.decidedBy || 'an administrator'} on {fmtDateTime(rec.decidedAt)}{rec.decisionNote ? ` · “${rec.decisionNote}”` : ''}
         </p>
       )}
+      {rec.outcomeStatus && (
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">Outcome after approval: <Badge value={rec.outcomeStatus} /> {rec.outcomeNote}</p>
+      )}
     </article>
   );
 }
@@ -105,6 +116,26 @@ function Recommendations({ overviewReload, refresh }) {
         : data.length === 0 ? <div className="card"><EmptyState title={status === 'PENDING' ? 'No pending recommendations' : 'No recommendations found'} hint="Run the analysis to let the agents look for students who need support and imbalances between branches." /></div>
         : <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">{data.map((r) => <RecommendationCard key={r.id} rec={r} onDecide={(rec, mode) => setDecide({ rec, mode })} />)}</div>}
       {decide && <DecisionModal rec={decide.rec} mode={decide.mode} onClose={() => setDecide(null)} onDone={done} />}
+    </div>
+  );
+}
+
+function Learning() {
+  const { data, loading, error, reload } = useFetch(() => api.get('/ai/learning'), []);
+  if (loading && !data) return <LoadingState />;
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (data.length === 0) return <div className="card"><EmptyState title="Nothing to learn from yet" hint="Run the analysis and decide on some recommendations. The system tracks what you accept and whether it helped." /></div>;
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-ink-muted">The agents learn from your decisions. When most recommendations of one type are rejected (at least 5 decisions, under 30% accepted), later ones of that type are shown at a lower priority. Approved items are re-checked after 7 days against the branch's figures to see whether things improved. A branch figure moves for many reasons, so this is evidence, not proof.</p>
+      <div className="card overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm">
+        <thead><tr className="border-b border-navy-line text-xs uppercase tracking-wide text-ink-muted">{['Type', 'Pending', 'Approved', 'Executed', 'Rejected', 'Acceptance', 'Improved', 'No change', 'Worsened'].map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{data.map((r) => (
+          <tr key={r.recommendationType} className="border-b border-navy-line/60">
+            <td className="px-4 py-3 font-medium">{TYPE_NAMES[r.recommendationType] || r.recommendationType}</td><td className="px-4 py-3">{r.pending}</td><td className="px-4 py-3">{r.approved}</td>
+            <td className="px-4 py-3">{r.executed}</td><td className="px-4 py-3">{r.rejected}</td><td className="px-4 py-3">{r.approvalRatePct === null ? '—' : `${r.approvalRatePct}%`}</td>
+            <td className="px-4 py-3 text-emerald-300">{r.improved}</td><td className="px-4 py-3">{r.noChange}</td><td className="px-4 py-3 text-rose-300">{r.worsened}</td>
+          </tr>))}</tbody></table></div>
     </div>
   );
 }
@@ -145,7 +176,7 @@ export default function AiCenter() {
     setRunning(true); setRunError('');
     try {
       const r = await api.post('/ai/run', { agents: agent ? [agent] : null });
-      toast.success(`Analysis complete: ${r.created} new recommendation${r.created === 1 ? '' : 's'}${r.skippedDuplicates ? `, ${r.skippedDuplicates} already known` : ''}${r.llmUsed ? ' · explained by Gemini' : ''}`);
+      toast.success(`Analysis complete: ${r.created} new recommendation${r.created === 1 ? '' : 's'}${r.skippedDuplicates ? `, ${r.skippedDuplicates} already known` : ''}${r.forecastsStored ? ` · ${r.forecastsStored} forecast rows updated` : ''}${r.outcomesEvaluated ? ` · ${r.outcomesEvaluated} outcome(s) evaluated` : ''}${r.llmUsed ? ' · explained by Gemini' : ''}`);
       setVersion((v) => v + 1);
     } catch (e) { setRunError(e.message); }
     setRunning(false);
@@ -166,8 +197,8 @@ export default function AiCenter() {
         <Stat label="Rejected" value={o ? o.rejected : '—'} tone="text-rose-300" />
         <Stat label="Last analysis" value={o ? (o.lastRunAt ? fmtDateTime(o.lastRunAt) : 'Never') : '—'} />
       </div>
-      <div className="mb-4 inline-flex gap-1 rounded-xl border border-navy-line bg-navy-surface p-1">{tabBtn('recs', 'Recommendations')}{tabBtn('activity', 'Agent activity')}</div>
-      {tab === 'recs' ? <Recommendations overviewReload={() => setVersion((v) => v + 1)} refresh={version} /> : <ActivityFeed key={version} />}
+      <div className="mb-4 inline-flex gap-1 rounded-xl border border-navy-line bg-navy-surface p-1">{tabBtn('recs', 'Recommendations')}{tabBtn('activity', 'Agent activity')}{tabBtn('learning', 'Learning')}</div>
+      {tab === 'recs' ? <Recommendations overviewReload={() => setVersion((v) => v + 1)} refresh={version} /> : tab === 'activity' ? <ActivityFeed key={version} /> : <Learning key={version} />}
     </div>
   );
 }

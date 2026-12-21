@@ -8,6 +8,9 @@ const WRITE = {
   assessments: ['ADMIN', 'BRANCH_MANAGER', 'FACULTY'],
   resources: ['ADMIN', 'BRANCH_MANAGER'],
   admissions: ['ADMIN', 'BRANCH_MANAGER'],
+  expenses: ['ADMIN', 'BRANCH_MANAGER'],
+  simulations: ['ADMIN', 'BRANCH_MANAGER'],
+  users: ['ADMIN'],
 };
 export const canWrite = (role, resource) => (WRITE[resource] || []).includes(role);
 // Which pages each role may open. Mirrors the backend rules (server remains the enforcement point).
@@ -22,6 +25,12 @@ const PAGES = {
   '/resources': ['ADMIN', 'BRANCH_MANAGER'],
   '/admissions': ['ADMIN', 'BRANCH_MANAGER'],
   '/notifications': ['ADMIN', 'BRANCH_MANAGER'],
+  '/reports': ['ADMIN', 'BRANCH_MANAGER'],
+  '/expenses': ['ADMIN', 'BRANCH_MANAGER'],
+  '/alerts': ['ADMIN', 'BRANCH_MANAGER'],
+  '/forecasts': ['ADMIN', 'BRANCH_MANAGER'],
+  '/simulations': ['ADMIN', 'BRANCH_MANAGER'],
+  '/users': ['ADMIN'],
   '/ai-center': ['ADMIN'],
 };
 export const canAccess = (role, path) => (PAGES[path] || []).includes(role);

@@ -92,7 +92,7 @@ function FormModal({ title, fields, initial, onClose, onSubmit, validateForm }) 
  * Config: title, subtitle, entity (singular noun), endpoint, columns, fields, filters, searchPlaceholder,
  *         toForm(row), toPayload(values), details(row) -> [{label,value}], rowName(row), canWrite.
  */
-export default function CrudPage({ title, subtitle, entity, plural, endpoint, columns, fields, filters = [], searchPlaceholder, toForm, toPayload, details, rowName, canWrite, validateForm }) {
+export default function CrudPage({ title, subtitle, entity, plural, endpoint, columns, fields, filters = [], searchPlaceholder, toForm, toPayload, details, rowName, canWrite, canDelete = true, validateForm }) {
   const toast = useToast();
   const pl = (plural || `${entity}s`).toLowerCase();
   const [q, setQ] = useState('');
@@ -143,7 +143,7 @@ export default function CrudPage({ title, subtitle, entity, plural, endpoint, co
               <div className="flex justify-end gap-1">
                 <button className={`${link} text-cyan hover:bg-cyan/10`} onClick={() => setView(row)}>View</button>
                 {canWrite && <button className={`${link} text-violet-soft hover:bg-violet/10`} onClick={() => setForm({ row })}>Edit</button>}
-                {canWrite && <button className={`${link} text-rose-400 hover:bg-rose-500/10`} onClick={() => setDel({ row })}>Delete</button>}
+                {canWrite && canDelete && <button className={`${link} text-rose-400 hover:bg-rose-500/10`} onClick={() => setDel({ row })}>Delete</button>}
               </div>
             )} />
         )}

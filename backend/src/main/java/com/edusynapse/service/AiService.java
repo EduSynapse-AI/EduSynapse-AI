@@ -6,6 +6,7 @@ import com.edusynapse.exception.BadRequestException;
 import com.edusynapse.exception.ConflictException;
 import com.edusynapse.exception.ResourceNotFoundException;
 import com.edusynapse.repository.*;
+import com.edusynapse.security.AccessScope;
 import com.edusynapse.util.CurrentUser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -14,8 +15,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -25,7 +29,8 @@ import java.util.Set;
  */
 @Service
 public class AiService {
-    private static final Set<String> VALID_AGENTS = Set.of("STUDENT_SUCCESS_GUARDIAN", "BRANCH_COORDINATOR");
+    private static final Set<String> VALID_AGENTS = Set.of("FORECAST_AGENT", "STUDENT_SUCCESS_GUARDIAN", "BRANCH_COORDINATOR", "BRANCH_INTELLIGENCE", "INSTITUTION_GUARDIAN");
+    private static final Set<String> OUTCOMES = Set.of("IMPROVED", "NO_CHANGE", "WORSENED");
     private static final Set<ResourceType> TRANSFERABLE = Set.of(ResourceType.PROJECTOR, ResourceType.COMPUTER, ResourceType.OTHER);
     private static final double RESERVE_RATIO = 0.30;      // the source branch must keep at least 30% of its units
     private static final int DEDUPE_DAYS = 7;
@@ -40,10 +45,16 @@ public class AiService {
     private final ActivityService activity;
     private final ObjectMapper mapper;
     private final TransactionTemplate tx;
+    private final CourseRepository courseRepo;
+    private final ForecastRepository forecastRepo;
+    private final BranchKpiSnapshotRepository snapshotRepo;
+    private final AccessScope access;
 
     public AiService(AiClient client, AiRecommendationRepository repo, BranchRepository branches, StudentRepository students,
                      ResourceRepository resources, UserRepository users, AgentActivityRepository activities,
-                     ActivityService activity, ObjectMapper mapper, PlatformTransactionManager txManager) {
+                     ActivityService activity, ObjectMapper mapper, PlatformTransactionManager txManager,
+                     CourseRepository courseRepo, ForecastRepository forecastRepo, BranchKpiSnapshotRepository snapshotRepo, AccessScope access) {
+        this.courseRepo = courseRepo; this.forecastRepo = forecastRepo; this.snapshotRepo = snapshotRepo; this.access = access;
         this.client = client; this.repo = repo; this.branches = branches; this.students = students; this.resources = resources;
         this.users = users; this.activities = activities; this.activity = activity; this.mapper = mapper;
         this.tx = new TransactionTemplate(txManager);
@@ -87,8 +98,51 @@ public class AiService {
                 activity.logAgent(agent, trim(l.activityType() == null ? "LOG" : l.activityType(), 60), l.description(), b);
             }
         }
+        int forecastsStored = 0;
+        if (resp.forecasts() != null && !resp.forecasts().isEmpty()) {
+            forecastRepo.deleteAllInBatch();                       // the newest forecast replaces the previous one
+            for (AiDto.PyForecast f : resp.forecasts()) {
+                if (f == null || f.periodStart() == null || f.predictedApplications() == null || f.lowerApplications() == null
+                        || f.upperApplications() == null || f.predictedAdmissions() == null) continue;
+                Branch b = f.branchId() == null ? null : branches.findById(f.branchId()).orElse(null);
+                Course c = f.courseId() == null ? null : courseRepo.findById(f.courseId()).orElse(null);
+                if ((f.branchId() != null && b == null) || (f.courseId() != null && c == null)) continue;
+                Forecast row = new Forecast();
+                row.setRunId(trim(resp.runId(), 40)); row.setBranch(b); row.setCourse(c); row.setPeriodStart(f.periodStart());
+                row.setPredictedApplications(dec(f.predictedApplications(), 1)); row.setLowerApplications(dec(f.lowerApplications(), 1));
+                row.setUpperApplications(dec(f.upperApplications(), 1)); row.setPredictedAdmissions(dec(f.predictedAdmissions(), 1));
+                row.setMethod(trim(f.method() == null ? "unknown" : f.method(), 40));
+                forecastRepo.save(row);
+                forecastsStored++;
+            }
+        }
+        if (resp.snapshots() != null) {
+            for (AiDto.PyKpi k : resp.snapshots()) {
+                if (k == null || k.branchId() == null || k.snapshotDate() == null) continue;
+                Branch b = branches.findById(k.branchId()).orElse(null);
+                if (b == null) continue;
+                BranchKpiSnapshot s = snapshotRepo.findByBranchIdAndSnapshotDate(b.getId(), k.snapshotDate()).orElseGet(BranchKpiSnapshot::new);
+                s.setBranch(b); s.setSnapshotDate(k.snapshotDate()); s.setActiveStudents(k.activeStudents() == null ? 0 : k.activeStudents());
+                s.setAttendancePct(dec(k.attendancePct(), 1)); s.setAvgScorePct(dec(k.avgScorePct(), 1));
+                s.setCapacityUtilizationPct(dec(k.capacityUtilizationPct(), 1)); s.setStudentsPerFaculty(dec(k.studentsPerFaculty(), 2));
+                s.setAdmissionConversionPct(dec(k.admissionConversionPct(), 1)); s.setResourceAvailabilityPct(dec(k.resourceAvailabilityPct(), 1));
+                s.setRunId(trim(resp.runId(), 40));
+                snapshotRepo.save(s);
+            }
+        }
+        int outcomes = 0;
+        if (resp.outcomes() != null) {
+            for (AiDto.PyOutcome o : resp.outcomes()) {
+                if (o == null || o.recommendationId() == null || !OUTCOMES.contains(o.outcomeStatus())) continue;
+                AiRecommendation r = repo.findById(o.recommendationId()).orElse(null);
+                if (r == null || r.getOutcomeStatus() != null) continue;
+                r.setOutcomeStatus(o.outcomeStatus()); r.setOutcomeNote(trim(o.outcomeNote(), 255)); r.setOutcomeEvaluatedAt(LocalDateTime.now());
+                repo.save(r);
+                outcomes++;
+            }
+        }
         activity.logAgent("PLATFORM", "AI_RUN_STORED", CurrentUser.email() + ": stored " + created + " new recommendation(s), skipped " + skipped + " duplicate(s)", null);
-        return new AiDto.RunResult(resp.runId(), created, skipped, invalid, resp.llmUsed(), resp.engine());
+        return new AiDto.RunResult(resp.runId(), created, skipped, invalid, resp.llmUsed(), resp.engine(), forecastsStored, outcomes);
     }
 
     /** Defensive check of AI output before anything is stored. */
@@ -117,7 +171,8 @@ public class AiService {
         LocalDateTime last = activities.findFirstByAgentNameAndActivityTypeOrderByCreatedAtDesc("ORCHESTRATOR", "RUN_COMPLETED")
                 .map(AgentActivity::getCreatedAt).orElse(null);
         return new AiDto.Overview(repo.countByStatus(RecommendationStatus.PENDING), repo.countByStatus(RecommendationStatus.APPROVED),
-                repo.countByStatus(RecommendationStatus.EXECUTED), repo.countByStatus(RecommendationStatus.REJECTED), last);
+                repo.countByStatus(RecommendationStatus.EXECUTED), repo.countByStatus(RecommendationStatus.REJECTED),
+                repo.countByStatusAndPriority(RecommendationStatus.PENDING, Priority.HIGH), last);
     }
 
     @Transactional(readOnly = true)
@@ -125,6 +180,47 @@ public class AiService {
         return activities.findTop50ByAgentNameNotOrderByCreatedAtDescIdDesc("PLATFORM").stream()
                 .map(a -> new com.edusynapse.dto.DashboardDto.ActivityItem(a.getId(), a.getAgentName(), a.getActivityType(), a.getDescription(),
                         a.getBranch() == null ? null : a.getBranch().getName(), a.getCreatedAt())).toList();
+    }
+
+    /** Approval and outcome statistics per recommendation type: what the administrators accept and whether it helped. */
+    @Transactional(readOnly = true)
+    public List<AiDto.LearningStat> learning() {
+        Map<String, long[]> m = new TreeMap<>();            // [pending, approved, executed, rejected, improved, noChange, worsened]
+        for (Object[] row : repo.countByTypeAndStatus()) {
+            long[] a = m.computeIfAbsent((String) row[0], k -> new long[7]);
+            long n = (Long) row[2];
+            switch ((RecommendationStatus) row[1]) {
+                case PENDING -> a[0] += n;
+                case APPROVED -> a[1] += n;
+                case EXECUTED -> a[2] += n;
+                case REJECTED -> a[3] += n;
+            }
+        }
+        for (Object[] row : repo.countOutcomesByType()) {
+            long[] a = m.computeIfAbsent((String) row[0], k -> new long[7]);
+            long n = (Long) row[2];
+            switch ((String) row[1]) {
+                case "IMPROVED" -> a[4] += n;
+                case "NO_CHANGE" -> a[5] += n;
+                case "WORSENED" -> a[6] += n;
+                default -> { }
+            }
+        }
+        return m.entrySet().stream().map(e -> {
+            long[] a = e.getValue();
+            long decided = a[1] + a[2] + a[3];
+            return new AiDto.LearningStat(e.getKey(), a[0], a[1], a[2], a[3], a[4], a[5], a[6], decided == 0 ? null : Math.round((a[1] + a[2]) * 1000.0 / decided) / 10.0);
+        }).toList();
+    }
+
+    /** Student academic alerts for the signed-in user's branch(es): open Student Success Guardian recommendations. */
+    @Transactional(readOnly = true)
+    public List<AiDto.RecommendationResponse> studentAlerts() {
+        Long scope = access.branchId();
+        return repo.search(null, "STUDENT_SUCCESS_GUARDIAN", "STUDENT_SUPPORT").stream()
+                .filter(r -> r.getStatus() == RecommendationStatus.PENDING || r.getStatus() == RecommendationStatus.APPROVED)
+                .filter(r -> scope == null || (r.getBranch() != null && scope.equals(r.getBranch().getId())))
+                .map(this::toResponse).toList();
     }
 
     // ------------------------------------------------------------------ decide
@@ -201,6 +297,10 @@ public class AiService {
         try { return s == null ? Priority.MEDIUM : Priority.valueOf(s.toUpperCase()); } catch (IllegalArgumentException e) { return Priority.MEDIUM; }
     }
 
+    private static BigDecimal dec(Double v, int scale) {
+        return v == null || v.isNaN() || v.isInfinite() ? null : BigDecimal.valueOf(v).setScale(scale, RoundingMode.HALF_UP);
+    }
+
     private static String trim(String s, int max) { return s == null ? null : (s.length() > max ? s.substring(0, max) : s); }
     private static String blank(String s) { return s == null || s.isBlank() ? null : s.trim(); }
 
@@ -221,6 +321,7 @@ public class AiService {
                 r.getBranch() == null ? null : r.getBranch().getId(), r.getBranch() == null ? null : r.getBranch().getName(),
                 r.getTargetBranch() == null ? null : r.getTargetBranch().getId(), r.getTargetBranch() == null ? null : r.getTargetBranch().getName(),
                 s == null ? null : s.getId(), s == null ? null : s.getName(), s == null ? null : s.getEnrollmentNo(),
-                r.getDecidedBy() == null ? null : r.getDecidedBy().getName(), r.getDecidedAt(), r.getDecisionNote(), r.getCreatedAt());
+                r.getDecidedBy() == null ? null : r.getDecidedBy().getName(), r.getDecidedAt(), r.getDecisionNote(), r.getCreatedAt(),
+                r.getOutcomeStatus(), r.getOutcomeNote(), r.getOutcomeEvaluatedAt());
     }
 }

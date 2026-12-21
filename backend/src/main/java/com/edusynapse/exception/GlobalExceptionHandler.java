@@ -36,6 +36,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ForbiddenException.class)
     ResponseEntity<ApiError> forbidden(ForbiddenException e, HttpServletRequest r) { return build(HttpStatus.FORBIDDEN, e.getMessage(), r, null); }
 
+    @ExceptionHandler(TooManyRequestsException.class)
+    ResponseEntity<ApiError> tooMany(TooManyRequestsException e, HttpServletRequest r) { return build(HttpStatus.TOO_MANY_REQUESTS, e.getMessage(), r, null); }
+
     @ExceptionHandler(ServiceUnavailableException.class)
     ResponseEntity<ApiError> unavailable(ServiceUnavailableException e, HttpServletRequest r) { return build(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), r, null); }
 

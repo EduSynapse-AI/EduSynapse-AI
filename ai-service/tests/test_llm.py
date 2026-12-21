@@ -44,3 +44,28 @@ class ExplainerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChatTests(unittest.TestCase):
+    def test_chat_builds_roles_and_system_instruction(self):
+        e = Explainer("k")
+        seen = {}
+        def fake_post(body):
+            seen.update(body); return "  Hello there.  "
+        with mock.patch.object(e, "_post", side_effect=fake_post):
+            out = e.chat("SYSTEM", [{"role": "user", "text": "hi"}, {"role": "assistant", "text": "hello"}], "how many students?")
+        self.assertEqual(out, "  Hello there.  ")
+        self.assertEqual(seen["systemInstruction"]["parts"][0]["text"], "SYSTEM")
+        self.assertEqual([c["role"] for c in seen["contents"]], ["user", "model", "user"])
+        self.assertEqual(seen["contents"][-1]["parts"][0]["text"], "how many students?")
+
+    def test_chat_rejects_empty_answer(self):
+        e = Explainer("k")
+        with mock.patch.object(e, "_post", return_value=""):
+            with self.assertRaises(ValueError):
+                e.chat("S", [], "q")
+
+    def test_chat_answer_is_length_capped(self):
+        e = Explainer("k")
+        with mock.patch.object(e, "_post", return_value="x" * 5000):
+            self.assertEqual(len(e.chat("S", [], "q")), 1500)
