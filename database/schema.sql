@@ -187,6 +187,9 @@ CREATE TABLE IF NOT EXISTS ai_recommendations (
   decided_by BIGINT NULL,
   decided_at DATETIME NULL,
   decision_note VARCHAR(255),
+  outcome_status VARCHAR(20) NULL,        -- IMPROVED | NO_CHANGE | WORSENED (set by the learning loop)
+  outcome_note VARCHAR(255),
+  outcome_evaluated_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_rec_branch FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL,
   CONSTRAINT fk_rec_target FOREIGN KEY (target_branch_id) REFERENCES branches(id) ON DELETE SET NULL,
@@ -204,4 +207,54 @@ CREATE TABLE IF NOT EXISTS simulation_results (
   created_by BIGINT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_sim_user FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- ---- Milestone 3-4 tables: expenses, forecasts, branch KPI snapshots ----
+CREATE TABLE IF NOT EXISTS expenses (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  branch_id BIGINT NOT NULL,
+  category VARCHAR(30) NOT NULL,          -- SALARY | RENT | UTILITIES | MAINTENANCE | MARKETING | OTHER
+  amount DECIMAL(12,2) NOT NULL,
+  expense_date DATE NOT NULL,
+  description VARCHAR(255),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_exp_branch FOREIGN KEY (branch_id) REFERENCES branches(id),
+  CONSTRAINT chk_exp_amount CHECK (amount >= 0),
+  INDEX idx_exp_branch_date (branch_id, expense_date)
+) ENGINE=InnoDB;
+
+-- Output of the Forecast Agent. branch_id NULL = whole network; course_id NULL = all courses of the branch.
+CREATE TABLE IF NOT EXISTS forecasts (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id VARCHAR(40),
+  branch_id BIGINT NULL,
+  course_id BIGINT NULL,
+  period_start DATE NOT NULL,             -- first day of the forecast month
+  predicted_applications DECIMAL(8,1) NOT NULL,
+  lower_applications DECIMAL(8,1) NOT NULL,
+  upper_applications DECIMAL(8,1) NOT NULL,
+  predicted_admissions DECIMAL(8,1) NOT NULL,
+  method VARCHAR(40) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_fc_branch FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE,
+  CONSTRAINT fk_fc_course FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
+  INDEX idx_fc_branch_period (branch_id, period_start)
+) ENGINE=InnoDB;
+
+-- One row per branch per day, written by the Branch Intelligence agent; used to judge the outcome of past recommendations.
+CREATE TABLE IF NOT EXISTS branch_kpi_snapshots (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  branch_id BIGINT NOT NULL,
+  snapshot_date DATE NOT NULL,
+  active_students INT NOT NULL,
+  attendance_pct DECIMAL(5,1),
+  avg_score_pct DECIMAL(5,1),
+  capacity_utilization_pct DECIMAL(5,1),
+  students_per_faculty DECIMAL(6,2),
+  admission_conversion_pct DECIMAL(5,1),
+  resource_availability_pct DECIMAL(5,1),
+  run_id VARCHAR(40),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_kpi_branch FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE CASCADE,
+  UNIQUE KEY uq_kpi_branch_day (branch_id, snapshot_date)
 ) ENGINE=InnoDB;

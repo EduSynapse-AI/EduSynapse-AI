@@ -19,8 +19,20 @@ class Explainer:
         return bool(self.api_key)
 
     def _generate(self, prompt):
+        return self._post({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.3, "maxOutputTokens": 400}})
+
+    def chat(self, system, history, question):
+        """Multi-turn answer bound by a system instruction. history: [{role: user|assistant, text}]. Raises on any failure (caller falls back)."""
+        contents = [{"role": "user" if t["role"] == "user" else "model", "parts": [{"text": t["text"]}]} for t in history]
+        contents.append({"role": "user", "parts": [{"text": question}]})
+        text = self._post({"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
+                           "generationConfig": {"temperature": 0.2, "maxOutputTokens": 600}})
+        if not text:
+            raise ValueError("empty answer")
+        return text[:1500]
+
+    def _post(self, body):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.3, "maxOutputTokens": 400}}
         req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
                                      headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key})
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:

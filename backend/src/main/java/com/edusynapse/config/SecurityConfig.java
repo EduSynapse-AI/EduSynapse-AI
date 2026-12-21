@@ -41,14 +41,17 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/auth/config").permitAll()
                 .requestMatchers("/error").permitAll()
                 // AI Center (run agents, view and decide recommendations): administrators only
-                .requestMatchers("/api/ai/**").hasRole("ADMIN")
+                .requestMatchers("/api/ai/**", "/api/users/**").hasRole("ADMIN")
                 // Reads: dashboard, faculty, courses, resources and admissions are for admin and branch manager only
-                .requestMatchers(HttpMethod.GET, "/api/dashboard/**", "/api/faculty/**", "/api/courses/**", "/api/resources/**", "/api/admissions/**", "/api/notifications/**").hasAnyRole("ADMIN", "BRANCH_MANAGER")
+                .requestMatchers(HttpMethod.GET, "/api/dashboard/**", "/api/faculty/**", "/api/courses/**", "/api/resources/**", "/api/admissions/**", "/api/notifications/**",
+                        "/api/expenses/**", "/api/forecasts/**", "/api/reports/**", "/api/alerts/**", "/api/simulations/**").hasAnyRole("ADMIN", "BRANCH_MANAGER")
                 // Other reads (branches, students, attendance) need sign-in; services restrict non-admins to their own branch
                 .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
+                // The assistant: any signed-in user (its answers are limited server-side to that user's role and branch)
+                .requestMatchers(HttpMethod.POST, "/api/chat").authenticated()
                 // Writes (POST/PUT/DELETE)
                 .requestMatchers("/api/attendance/**", "/api/assessments/**").hasAnyRole("ADMIN", "BRANCH_MANAGER", "FACULTY")
-                .requestMatchers("/api/students/**", "/api/faculty/**", "/api/resources/**", "/api/admissions/**").hasAnyRole("ADMIN", "BRANCH_MANAGER")
+                .requestMatchers("/api/students/**", "/api/faculty/**", "/api/resources/**", "/api/admissions/**", "/api/expenses/**", "/api/simulations/**").hasAnyRole("ADMIN", "BRANCH_MANAGER")
                 .requestMatchers("/api/branches/**", "/api/courses/**").hasRole("ADMIN")
                 .anyRequest().denyAll())
             .exceptionHandling(e -> e

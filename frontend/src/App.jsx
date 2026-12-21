@@ -13,6 +13,12 @@ import Resources from './pages/Resources.jsx';
 import Admissions from './pages/Admissions.jsx';
 import AiCenter from './pages/AiCenter.jsx';
 import Notifications from './pages/Notifications.jsx';
+import Expenses from './pages/Expenses.jsx';
+import Users from './pages/Users.jsx';
+import Reports from './pages/Reports.jsx';
+import Forecasts from './pages/Forecasts.jsx';
+import Alerts from './pages/Alerts.jsx';
+import Simulations from './pages/Simulations.jsx';
 import { LoadingState } from './components/ui.jsx';
 import { canAccess, landingPath } from './utils/permissions.js';
 
@@ -50,6 +56,12 @@ export default function App() {
         <Route path="/resources" element={<Allowed path="/resources"><Resources /></Allowed>} />
         <Route path="/admissions" element={<Allowed path="/admissions"><Admissions /></Allowed>} />
         <Route path="/notifications" element={<Allowed path="/notifications"><Notifications /></Allowed>} />
+        <Route path="/expenses" element={<Allowed path="/expenses"><Expenses /></Allowed>} />
+        <Route path="/users" element={<Allowed path="/users"><Users /></Allowed>} />
+        <Route path="/reports" element={<Allowed path="/reports"><Reports /></Allowed>} />
+        <Route path="/forecasts" element={<Allowed path="/forecasts"><Forecasts /></Allowed>} />
+        <Route path="/alerts" element={<Allowed path="/alerts"><Alerts /></Allowed>} />
+        <Route path="/simulations" element={<Allowed path="/simulations"><Simulations /></Allowed>} />
         <Route path="/ai-center" element={<Allowed path="/ai-center"><AiCenter /></Allowed>} />
       </Route>
       <Route path="*" element={<Home />} />

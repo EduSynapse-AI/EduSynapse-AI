@@ -35,6 +35,9 @@ public class AiRecommendation {
     @ManyToOne @JoinColumn(name = "decided_by") private User decidedBy;
     @Column(name = "decided_at") private LocalDateTime decidedAt;
     @Column(name = "decision_note", length = 255) private String decisionNote;
+    @Column(name = "outcome_status", length = 20) private String outcomeStatus;
+    @Column(name = "outcome_note", length = 255) private String outcomeNote;
+    @Column(name = "outcome_evaluated_at") private LocalDateTime outcomeEvaluatedAt;
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

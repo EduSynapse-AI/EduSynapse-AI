@@ -40,6 +40,9 @@ public class AiController {
     @GetMapping("/overview")
     public AiDto.Overview overview() { return service.overview(); }
 
+    @GetMapping("/learning")
+    public List<AiDto.LearningStat> learning() { return service.learning(); }
+
     @GetMapping("/activities")
     public List<DashboardDto.ActivityItem> activities() { return service.agentActivities(); }
 }

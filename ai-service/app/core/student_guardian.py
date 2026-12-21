@@ -105,3 +105,24 @@ def analyze(students, today=None):
     logs = [{"agentName": AGENT, "activityType": "ANALYSIS_COMPLETED", "branchId": None,
              "description": f"Analysed {judged} active students: {high} high-risk, {medium} early-warning"}]
     return recs, logs
+
+
+def risk_flag(student, as_of):
+    """True if the student would have been flagged (risk >= MEDIUM) as of the given date."""
+    view = {**student, "scores": [x for x in student["scores"] if x["date"] <= as_of],
+            "attendance": [r for r in student["attendance"] if r["date"] <= as_of]}
+    a = assess(view, as_of)
+    return a is not None and a["risk"] >= MEDIUM
+
+
+def support_shares(students, today, lookback_days=14):
+    """Per branch: share of active students needing support now versus lookback_days ago."""
+    out = {}
+    for st in students:
+        b = out.setdefault(st["branch_id"], {"n": 0, "nowCount": 0, "beforeCount": 0})
+        b["n"] += 1
+        b["nowCount"] += 1 if risk_flag(st, today) else 0
+        b["beforeCount"] += 1 if risk_flag(st, today - timedelta(days=lookback_days)) else 0
+    for b in out.values():
+        b["now"], b["before"] = b["nowCount"] / b["n"], b["beforeCount"] / b["n"]
+    return out

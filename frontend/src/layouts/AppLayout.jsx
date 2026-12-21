@@ -1,21 +1,48 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { api } from '../services/api.js';
+import ChatWidget from '../components/ChatWidget.jsx';
 import { canAccess, portalLabel, roleLabel } from '../utils/permissions.js';
 
 const NAV = [
-  { to: '/dashboard', label: 'Dashboard', icon: '📊' },
-  { to: '/branches', label: 'Branches', icon: '🏢' },
-  { to: '/students', label: 'Students', icon: '🎓' },
-  { to: '/faculty', label: 'Faculty', icon: '👩‍🏫' },
-  { to: '/courses', label: 'Courses', icon: '📚' },
-  { to: '/attendance', label: 'Attendance', icon: '🗓️' },
-  { to: '/assessments', label: 'Assessments', icon: '📝' },
-  { to: '/resources', label: 'Resources', icon: '🧰' },
-  { to: '/admissions', label: 'Admissions', icon: '📥' },
-  { to: '/notifications', label: 'Notifications', icon: '✉️' },
-  { to: '/ai-center', label: 'AI Center', icon: '🤖' },
+  { group: 'Overview', to: '/dashboard', label: 'Dashboard', icon: '📊' },
+  { group: 'Overview', to: '/reports', label: 'Branch Reports', icon: '📈' },
+  { group: 'Management', to: '/branches', label: 'Branches', icon: '🏢' },
+  { group: 'Management', to: '/students', label: 'Students', icon: '🎓' },
+  { group: 'Management', to: '/faculty', label: 'Faculty', icon: '👩‍🏫' },
+  { group: 'Management', to: '/courses', label: 'Courses', icon: '📚' },
+  { group: 'Management', to: '/admissions', label: 'Admissions', icon: '📥' },
+  { group: 'Management', to: '/resources', label: 'Resources', icon: '🧰' },
+  { group: 'Management', to: '/expenses', label: 'Expenses', icon: '💳' },
+  { group: 'Academics', to: '/attendance', label: 'Attendance', icon: '🗓️' },
+  { group: 'Academics', to: '/assessments', label: 'Assessments', icon: '📝' },
+  { group: 'Academics', to: '/alerts', label: 'Academic Alerts', icon: '⚠️' },
+  { group: 'Academics', to: '/notifications', label: 'Parent Notifications', icon: '✉️' },
+  { group: 'Intelligence', to: '/forecasts', label: 'Forecasts', icon: '🔮' },
+  { group: 'Intelligence', to: '/simulations', label: 'Digital Twin', icon: '🧪' },
+  { group: 'Intelligence', to: '/ai-center', label: 'AI Center', icon: '🤖' },
+  { group: 'Administration', to: '/users', label: 'User Accounts', icon: '👤' },
 ];
+
+/** Bell for administrators: number of high-priority AI recommendations waiting for a decision. */
+function AlertBell({ role }) {
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (role !== 'ADMIN') return undefined;
+    let live = true;
+    api.get('/ai/overview').then((o) => live && setCount(o.highPriorityPending || 0)).catch(() => {});
+    return () => { live = false; };
+  }, [role, loc.pathname]);
+  if (role !== 'ADMIN') return null;
+  return (
+    <button onClick={() => nav('/ai-center')} className="relative rounded-xl p-2 text-lg hover:bg-navy-raised" aria-label={`${count} high-priority AI recommendations waiting`} title="High-priority AI recommendations waiting for review">
+      🔔{count > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-[1.1rem] rounded-full bg-rose-500 px-1 text-center text-[10px] font-bold leading-[1.1rem] text-white">{count}</span>}
+    </button>
+  );
+}
 
 export default function AppLayout() {
   const { user, logout } = useAuth();
@@ -42,11 +69,14 @@ export default function AppLayout() {
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-violet to-cyan font-bold shadow-glow">E</div>
         <div><p className="font-semibold leading-tight">EduSynapse <span className="text-cyan">AI</span></p><p className="text-[11px] text-ink-muted">{portalLabel(user.role)}</p></div>
       </div>
-      <nav className="flex-1 space-y-1 px-3 py-2" aria-label="Main">
-        {items.map((n) => (
-          <NavLink key={n.to} to={n.to} className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${isActive ? 'bg-violet/20 text-white ring-1 ring-violet/40' : 'text-ink-muted hover:bg-navy-raised hover:text-ink'}`}>
-            <span className="w-5 text-center">{n.icon}</span>{n.label}
-          </NavLink>
+      <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Main">
+        {items.map((n, i) => (
+          <div key={n.to}>
+            {(i === 0 || items[i - 1].group !== n.group) && <p className="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wider text-ink-muted/70">{n.group}</p>}
+            <NavLink to={n.to} className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${isActive ? 'bg-violet/20 text-white ring-1 ring-violet/40' : 'text-ink-muted hover:bg-navy-raised hover:text-ink'}`}>
+              <span className="w-5 text-center">{n.icon}</span>{n.label}
+            </NavLink>
+          </div>
         ))}
       </nav>
     </div>
@@ -65,6 +95,7 @@ export default function AppLayout() {
             <button className="rounded-lg p-2 text-ink-muted hover:bg-navy-raised lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu">☰</button>
             <p className="text-sm text-ink-muted">{current?.label || 'EduSynapse AI'}</p>
           </div>
+          <div className="flex items-center gap-2"><AlertBell role={user.role} />
           <div className="relative" ref={menuRef}>
             <button onClick={() => setMenu(!menu)} className="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-navy-raised" aria-haspopup="menu" aria-expanded={menu}>
               <div className="hidden text-right sm:block"><p className="text-sm font-medium leading-tight">{user.name}</p><p className="text-xs text-ink-muted">{roleLabel(user.role)}</p></div>
@@ -78,9 +109,11 @@ export default function AppLayout() {
               </div>
             )}
           </div>
+          </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"><div className="mx-auto max-w-7xl"><Outlet /></div></main>
       </div>
+      <ChatWidget />
     </div>
   );
 }
